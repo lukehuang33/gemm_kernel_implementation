@@ -3,3 +3,6 @@
 .runpod/
 __pycache__/
 *.py[cod]
+/kernel-task-main/
+/runpod-matmul-test/
+/silu-kernel-task/

@@ -10,7 +10,7 @@ for Modular's kernel 6:
 - per-CTA A/B shared-memory tile shape 128 x 128 x 64
 - logical pair-MMA tile shape 256 x 256 x 64
 - TMA multicast/CTA-group-two loads into distributed shared memory
-- five-stage circular A/B shared-memory pipeline
+- six-stage circular A/B shared-memory pipeline
 - warp specialization: four epilogue warps, one TMA warp, and one MMA warp
 - B stored in transposed form (N x K)
 - stmatrix packs BF16 output in shared memory before TMA store
@@ -46,14 +46,14 @@ EPILOGUE_THREADS = EPILOGUE_WARPS * 32
 THREADS_PER_CTA = 6 * 32
 CTA_GROUP_SIZE = 2
 CLUSTER_SHAPE_MN = (2, 1)
-# Five A/B stages consume 160 KiB per CTA. EPI_STAGES stays at 1 to preserve kernel 5's
+# Six A/B stages consume 192 KiB per CTA. EPI_STAGES stays at 1 to preserve kernel 5's
 # output path rather than adopting kernel 7's double buffer.
-AB_STAGES = 5
+AB_STAGES = 6
 ACC_STAGES = 1
 EPI_STAGES = 1
 
-WARMUP_ITERATIONS = 20
-TIMED_ITERATIONS = 50
+WARMUP_ITERATIONS = 10
+TIMED_ITERATIONS = 100
 
 
 def _ensure_cuda_bindings_driver():
@@ -99,7 +99,7 @@ def _get_cutedsl_launcher():
     @cute.struct
     class SharedStorage:
         # PipelineTmaUmma uses a full and an empty mbarrier per circular stage.
-        # The TMA and MMA warps independently advance through these five stages.
+        # The TMA and MMA warps independently advance through these six stages.
         ab_mbar_ptr: cute.struct.MemRange[cutlass.Int64, AB_STAGES * 2]
         acc_mbar_ptr: cute.struct.MemRange[cutlass.Int64, ACC_STAGES * 2]
         tmem_dealloc_mbar_ptr: cutlass.Int64  # coordinates pair-CTA TMEM free
@@ -202,7 +202,7 @@ def _get_cutedsl_launcher():
             )
         ) * CTA_GROUP_SIZE
 
-        # Cluster-aware full/empty barriers make the five A/B buffers a circular
+        # Cluster-aware full/empty barriers make the six A/B buffers a circular
         # producer-consumer queue. The specialized TMA and MMA warps can advance
         # concurrently while still preventing either side from reusing a live
         # stage.
@@ -345,7 +345,7 @@ def _get_cutedsl_launcher():
         issue_warp = warp_idx == 0
 
         # The load warp runs its own producer loop on both CTAs. It fills the
-        # circular buffer until all five stages are in flight, then waits only
+        # circular buffer until all six stages are in flight, then waits only
         # when it catches the MMA consumer. TMA itself remains asynchronous.
         if warp_idx == TMA_WARP_ID:
             for k_tile_idx in cutlass.range(num_k_tiles):
@@ -693,7 +693,7 @@ def run_matmul_local(
     return {
         "status": "success",
         "kernel": "kernel6_2sm_pipelining",
-        "implementation": "cutedsl_blackwell_5stage_tma_2sm_mma_warp_specialized",
+        "implementation": "cutedsl_blackwell_6stage_tma_2sm_mma_warp_specialized",
         "operation": "cute.gemm",
         "shape_a": list(a.shape),
         "shape_b": list(b.shape),
@@ -713,7 +713,7 @@ def run_matmul_local(
         "cta_group": CTA_GROUP_SIZE,
         "cluster_shape": list(CLUSTER_SHAPE_MN),
         "ab_stages": AB_STAGES,
-        "schedule": "warp_specialized_5stage_tma_pair_mma_pipeline",
+        "schedule": "warp_specialized_6stage_tma_pair_mma_pipeline",
         "epilogue_stages": EPI_STAGES,
         "epilogue": "single_buffered_stmatrix_to_smem_tma_store",
         "device": torch.cuda.get_device_name(0),
